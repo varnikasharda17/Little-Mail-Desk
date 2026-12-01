@@ -268,8 +268,12 @@ def run_scan(sample=None):
     try:
         with st.spinner("Reviewing the message..."):
             record = engine.scan(draft["body"], draft["subject"], draft["sender"], source, model, vectorizer)
-    except LookupError:
-        s.scan_error = "Run python -m nltk.downloader punkt punkt_tab stopwords to set up language resources."
+    except LookupError as exc:
+        s.scan_error = (
+            "NLTK language resources are still unavailable after automatic setup. "
+            "Refresh the app and retry; if the problem continues, check deployment internet access. "
+            f"Details: {exc}"
+        )
     except Exception as exc:
         s.scan_error = str(exc)
     else:
