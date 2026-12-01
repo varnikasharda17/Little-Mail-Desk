@@ -75,9 +75,124 @@ class Checks(unittest.TestCase):
             with patch.object(engine, "__file__", str(Path(folder) / "engine.py")):
                 with self.assertRaises(FileNotFoundError):
                     engine.load_model()
-        with patch.object(engine, "word_tokenize", side_effect=LookupError):
+        with patch.object(engine, "ensure_nltk_resources"), patch.object(engine, "word_tokenize", side_effect=LookupError):
             with self.assertRaises(LookupError):
                 self.scan(HAM)
+
+    def test_nltk_resources_download_only_when_missing(self):
+        with tempfile.TemporaryDirectory() as folder:
+            original_dir = engine.NLTK_DATA_DIR
+            original_data_paths = list(engine.nltk.data.path)
+            installed = set()
+
+            def find_resource(resource_path):
+                package = next(
+                    (name for name, location in engine.NLTK_RESOURCES
+                     if resource_path == location or resource_path.startswith(location + "/")),
+                    None,
+                )
+                if package not in installed:
+                    raise LookupError(resource_path)
+                return object()
+
+            def download_resource(package, download_dir=None, quiet=False):
+                installed.add(package)
+                return True
+
+            try:
+                engine.NLTK_DATA_DIR = Path(folder)
+                engine.ensure_nltk_resources.cache_clear()
+                with patch.object(engine.nltk.data, "find", side_effect=find_resource), patch.object(
+                    engine.nltk, "download", side_effect=download_resource
+                ) as downloader:
+                    engine.ensure_nltk_resources()
+                    engine.ensure_nltk_resources()
+                self.assertEqual(downloader.call_count, 3)
+                self.assertEqual(installed, {"punkt", "punkt_tab", "stopwords"})
+                self.assertIn(str(Path(folder).resolve()), engine.nltk.data.path)
+            finally:
+                engine.ensure_nltk_resources.cache_clear()
+                engine.NLTK_DATA_DIR = original_dir
+                engine.nltk.data.path[:] = original_data_paths
+
+    def test_nltk_download_skips_resources_already_installed(self):
+        with tempfile.TemporaryDirectory() as folder:
+            original_dir = engine.NLTK_DATA_DIR
+            original_data_paths = list(engine.nltk.data.path)
+            installed = {"punkt", "stopwords"}
+
+            def find_resource(resource_path):
+                package = next(
+                    (name for name, location in engine.NLTK_RESOURCES
+                     if resource_path == location or resource_path.startswith(location + "/")),
+                    None,
+                )
+                if package not in installed:
+                    raise LookupError(resource_path)
+                return object()
+
+            def download_resource(package, download_dir=None, quiet=False):
+                installed.add(package)
+                return True
+
+            try:
+                engine.NLTK_DATA_DIR = Path(folder)
+                engine.ensure_nltk_resources.cache_clear()
+                with patch.object(engine.nltk.data, "find", side_effect=find_resource), patch.object(
+                    engine.nltk, "download", side_effect=download_resource
+                ) as downloader:
+                    engine.ensure_nltk_resources()
+                self.assertEqual([call.args[0] for call in downloader.call_args_list], ["punkt_tab"])
+            finally:
+                engine.ensure_nltk_resources.cache_clear()
+                engine.NLTK_DATA_DIR = original_dir
+                engine.nltk.data.path[:] = original_data_paths
+
+    def test_nltk_setup_can_retry_after_download_failure(self):
+        with tempfile.TemporaryDirectory() as folder:
+            original_dir = engine.NLTK_DATA_DIR
+            original_data_paths = list(engine.nltk.data.path)
+            installed = set()
+            failed_once = set()
+
+            def find_resource(resource_path):
+                package = next(
+                    (name for name, location in engine.NLTK_RESOURCES
+                     if resource_path == location or resource_path.startswith(location + "/")),
+                    None,
+                )
+                if package not in installed:
+                    raise LookupError(resource_path)
+                return object()
+
+            def download_resource(package, download_dir=None, quiet=False):
+                if package == "punkt" and package not in failed_once:
+                    failed_once.add(package)
+                    return False
+                installed.add(package)
+                return True
+
+            try:
+                engine.NLTK_DATA_DIR = Path(folder)
+                engine.ensure_nltk_resources.cache_clear()
+                with patch.object(engine.nltk.data, "find", side_effect=find_resource), patch.object(
+                    engine.nltk, "download", side_effect=download_resource
+                ):
+                    with self.assertRaisesRegex(RuntimeError, "punkt"):
+                        engine.ensure_nltk_resources()
+                    engine.ensure_nltk_resources()
+                self.assertEqual(installed, {"punkt", "punkt_tab", "stopwords"})
+            finally:
+                engine.ensure_nltk_resources.cache_clear()
+                engine.NLTK_DATA_DIR = original_dir
+                engine.nltk.data.path[:] = original_data_paths
+
+    def test_preprocessing_runs_after_resource_setup(self):
+        with patch.object(engine, "ensure_nltk_resources") as setup, patch.object(
+            engine, "word_tokenize", return_value=["hello", "there"]
+        ), patch.object(engine, "english_stopwords", return_value=frozenset({"there"})):
+            self.assertEqual(engine.preprocess_text("HELLO there!"), "hello")
+            setup.assert_called_once()
 
     def test_streamlit_session(self):
         app = AppTest.from_file(str(ROOT / "app.py"), default_timeout=25).run()
