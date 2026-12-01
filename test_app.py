@@ -110,6 +110,7 @@ class Checks(unittest.TestCase):
                 self.assertEqual(downloader.call_count, 3)
                 self.assertEqual(installed, {"punkt", "punkt_tab", "stopwords"})
                 self.assertIn(str(Path(folder).resolve()), engine.nltk.data.path)
+                self.assertEqual(Path(folder).stat().st_mode & 0o777, 0o700)
             finally:
                 engine.ensure_nltk_resources.cache_clear()
                 engine.NLTK_DATA_DIR = original_dir
