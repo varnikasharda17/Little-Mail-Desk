@@ -273,7 +273,6 @@ def compute_email_structure(raw_text):
         ("Call-to-Action Button", has_button_cta),
     ]
 
-from pathlib import Path
 from io import BytesIO
 from datetime import datetime
 import time, uuid, joblib
