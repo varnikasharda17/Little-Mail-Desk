@@ -1,11 +1,72 @@
-import re, string, shutil, os
+import os, re, string, shutil, tempfile
 from functools import lru_cache
+from pathlib import Path
 
-MAX_TEXT = 100_000
-MAX_FILE = 12 * 1024 * 1024
+import nltk
 from nltk.corpus import stopwords
 from nltk.tokenize import word_tokenize
 from nltk.stem import PorterStemmer
+
+MAX_TEXT = 100_000
+MAX_FILE = 12 * 1024 * 1024
+
+# Streamlit hosts provide a writable temporary directory. Keep downloaded
+# language data outside the repository and reuse it across reruns.
+NLTK_DATA_DIR = Path(tempfile.gettempdir()) / "little-mail-desk-nltk-data"
+NLTK_RESOURCES = (
+    ("punkt", "tokenizers/punkt"),
+    ("punkt_tab", "tokenizers/punkt_tab"),
+    ("stopwords", "corpora/stopwords"),
+)
+
+@lru_cache(maxsize=1)
+def ensure_nltk_resources():
+    """Make the tokenizer and English stop-word data available once per process.
+
+    Only missing resources are downloaded. Failed downloads raise a clear
+    runtime error and are not cached, so a later scan can retry.
+    """
+    try:
+        NLTK_DATA_DIR.mkdir(parents=True, exist_ok=True)
+        data_dir = str(NLTK_DATA_DIR.resolve())
+    except OSError as exc:
+        raise RuntimeError(
+            "Little Mail Desk could not create a writable directory for NLTK language data."
+        ) from exc
+
+    if data_dir not in nltk.data.path:
+        nltk.data.path.insert(0, data_dir)
+
+    for package, resource_path in NLTK_RESOURCES:
+        try:
+            nltk.data.find(resource_path)
+            continue
+        except LookupError:
+            pass
+
+        try:
+            downloaded = nltk.download(package, download_dir=data_dir, quiet=True)
+        except Exception as exc:
+            raise RuntimeError(
+                f"Could not download the NLTK '{package}' resource. "
+                "The app needs internet access during its first scan."
+            ) from exc
+
+        if not downloaded:
+            raise RuntimeError(
+                f"Could not download the NLTK '{package}' resource. "
+                "Check the deployment's internet access and retry."
+            )
+
+        try:
+            nltk.data.find(resource_path)
+        except LookupError as exc:
+            raise RuntimeError(
+                f"The NLTK '{package}' resource was downloaded but could not be found."
+            ) from exc
+
+    return data_dir
+
 ps = PorterStemmer()
 
 def _locate_tesseract():
@@ -77,6 +138,7 @@ BUTTON_PHRASES = ["click here", "buy now", "claim now", "verify your account",
 
 @lru_cache(maxsize=1)
 def english_stopwords():
+    ensure_nltk_resources()
     return frozenset(stopwords.words("english"))
 
 
@@ -87,6 +149,7 @@ def phrase_found(phrase, text):
 
 
 def preprocess_text(text):
+    ensure_nltk_resources()
     text = text.lower()
     text = re.sub(r'\d+', '', text)
     text = text.translate(str.maketrans('', '', string.punctuation))
