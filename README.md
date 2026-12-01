@@ -34,7 +34,6 @@ macOS / Linux:
 ```bash
 source .venv/bin/activate
 python -m pip install -r requirements.txt
-python -m nltk.downloader punkt punkt_tab stopwords
 python -m streamlit run app.py
 ```
 
