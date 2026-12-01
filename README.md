@@ -37,7 +37,7 @@ python -m pip install -r requirements.txt
 python -m streamlit run app.py
 ```
 
-Streamlit prints the local URL after launch. On the first email scan, the app automatically downloads any missing NLTK resources (punkt, punkt_tab and English stopwords) into a private temporary runtime directory with owner-only permissions. An internet connection is required for that first setup; successful setup is cached for subsequent scans.
+Streamlit prints the local URL after launch. On the first email scan, the app automatically downloads any missing NLTK resources (punkt, punkt_tab and English stopwords) into a writable temporary runtime directory. An internet connection is required for that first setup; successful setup is cached for subsequent scans.
 
 ## Repository layout
 
