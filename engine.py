@@ -10,9 +10,10 @@ from nltk.stem import PorterStemmer
 MAX_TEXT = 100_000
 MAX_FILE = 12 * 1024 * 1024
 
-# Streamlit hosts provide a writable temporary directory. Keep downloaded
-# language data outside the repository and reuse it across reruns.
-NLTK_DATA_DIR = Path(tempfile.gettempdir()) / "little-mail-desk-nltk-data"
+# Use a per-runtime-user directory. NLTK 3.9+ refuses downloads into directories
+# that are writable by other accounts, so the directory is explicitly private.
+_RUNTIME_USER = str(os.getuid()) if hasattr(os, "getuid") else os.environ.get("USERNAME", "user")
+NLTK_DATA_DIR = Path(tempfile.gettempdir()) / f"little-mail-desk-nltk-{_RUNTIME_USER}"
 NLTK_RESOURCES = (
     ("punkt", "tokenizers/punkt"),
     ("punkt_tab", "tokenizers/punkt_tab"),
@@ -27,7 +28,11 @@ def ensure_nltk_resources():
     runtime error and are not cached, so a later scan can retry.
     """
     try:
-        NLTK_DATA_DIR.mkdir(parents=True, exist_ok=True)
+        NLTK_DATA_DIR.mkdir(parents=True, exist_ok=True, mode=0o700)
+        # mkdir(mode=...) does not change permissions on an existing folder.
+        # Enforce owner-only access so NLTK's secure downloader accepts it.
+        if os.name == "posix":
+            os.chmod(NLTK_DATA_DIR, 0o700)
         data_dir = str(NLTK_DATA_DIR.resolve())
     except OSError as exc:
         raise RuntimeError(
