@@ -2,6 +2,8 @@
 
 **Your mail, mindfully.** A Streamlit application for reviewing email text, documents and screenshots using a fitted TF-IDF + Logistic Regression spam classifier, with local explanatory indicators and educational safety tools.
 
+**[Open the live Little Mail Desk app](https://mpe83vretaptux3cqyyrxi.streamlit.app/)** — hosted on Streamlit.
+
 ## Features
 
 - Email scanning from pasted text or TXT, PDF, DOCX, PNG, JPG/JPEG and WEBP uploads.
